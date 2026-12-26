@@ -10,9 +10,9 @@ import {
   loadMultiplayerSession
 } from '../utils/multiplayerProtocol';
 
-// Serveurs MQTT sur WebSocket sécurisé (WSS / TLS) — Port 443 standard en priorité !
+// Serveurs MQTT sur WebSocket sécurisé (WSS / TLS) testés en direct par ordre de rapidité
 const MQTT_BROKERS = [
-  'wss://mqtt.eclipseprojects.io:443/mqtt',
+  'wss://broker.connectmq.com:8084/mqtt',
   'wss://broker.emqx.io:8084/mqtt',
   'wss://broker.hivemq.com:8884/mqtt'
 ];
