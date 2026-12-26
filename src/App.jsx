@@ -7,30 +7,25 @@ import StepPodium from './components/StepPodium';
 import BreadcrumbDots from './components/BreadcrumbDots';
 import SplashScreen from './components/SplashScreen';
 import MultiplayerModal from './components/MultiplayerModal';
+import ShareAppModal from './components/ShareAppModal';
+import SettingsModal from './components/SettingsModal';
 import { createEmptyGrid, calculateKingdomScore } from './utils/scoreCalculator';
 import { sanitizePlayerName, sanitizeSyncedGrid } from './utils/multiplayerProtocol';
 import { useMultiplayer } from './hooks/useMultiplayer';
 import { useWakeLock } from './hooks/useWakeLock';
+import { usePwaInstall } from './hooks/usePwaInstall';
 import { 
   Crown, 
   Smartphone, 
   Monitor, 
-  RotateCcw, 
   ArrowRight, 
-  Volume2, 
-  VolumeX, 
   Swords, 
   Settings, 
-  X,
-  Vibrate,
   Sun,
   Moon,
   Laptop,
-  QrCode,
   Check,
-  Clock,
-  ShieldCheck,
-  ChevronRight
+  Clock
 } from 'lucide-react';
 import { 
   toggleSound, 
@@ -79,8 +74,8 @@ export default function App() {
   });
 
   // États Multijoueur synchronisés
-  const [meepleOwners, setMeepleOwners] = useState({}); // { [meepleId]: clientId | 'host' }
-  const [readyPlayers, setReadyPlayers] = useState({}); // { [meepleId]: boolean }
+  const [meepleOwners, setMeepleOwners] = useState({});
+  const [readyPlayers, setReadyPlayers] = useState({});
 
   // Préférences locales
   const [themeMode, setThemeMode] = useState(() => saved?.themeMode ?? 'auto');
@@ -91,11 +86,15 @@ export default function App() {
   // Modales
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [isMultiplayerOpen, setIsMultiplayerOpen] = useState(false);
+  const [isShareOpen, setIsShareOpen] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
 
   const [isMobileFrame, setIsMobileFrame] = useState(() => saved?.isMobileFrame ?? true);
 
-  // Refs pour accès synchrone dans les callbacks PeerJS
+  // Installation PWA
+  const pwaInstall = usePwaInstall();
+
+  // Refs pour accès synchrone dans les callbacks temps réel
   const gridSizeRef = useRef(gridSize);
   const meepleOwnersRef = useRef(meepleOwners);
   const guestLastPaintTimeRef = useRef(0);
@@ -156,10 +155,8 @@ export default function App() {
     if (type === 'CLAIM_MEEPLE' && typeof meepleId === 'string') {
       const currentOwners = meepleOwnersRef.current;
       const existingOwner = currentOwners[meepleId];
-      // Refuser si déjà pris par quelqu'un d'autre
       if (existingOwner && existingOwner !== clientId) return;
 
-      // Retirer l'ancien pion éventuel de ce même client
       let previousMeepleId = null;
       Object.entries(currentOwners).forEach(([id, owner]) => {
         if (owner === clientId && id !== meepleId) {
@@ -266,7 +263,6 @@ export default function App() {
     onGuestReceiveState: handleGuestReceiveState
   });
 
-  // Déterminer le pion possédé par l'invité
   const myMeepleId = mp.role === 'guest'
     ? (Object.entries(meepleOwners).find(([, owner]) => owner === mp.clientId)?.[0] || null)
     : null;
@@ -275,14 +271,12 @@ export default function App() {
     myMeepleIdRef.current = myMeepleId;
   }, [myMeepleId]);
 
-  // Diffuser l'état à tous les invités dès qu'il change côté Hôte
   useEffect(() => {
     if (mp.role === 'host') {
       mp.broadcastState(buildSharedState());
     }
   }, [mp.role, mp.broadcastState, buildSharedState]);
 
-  // Anti-Veille natif + Économiseur OLED noir pur (actif quand keepAwake ON ou en multijoueur)
   const wakeLock = useWakeLock({
     enabled: keepAwake,
     dimTimeoutMs: 90000
@@ -313,7 +307,6 @@ export default function App() {
     return () => mediaQuery.removeEventListener('change', applyTheme);
   }, [themeMode]);
 
-  // Persistance localStorage (uniquement en solo ou hôte pour ne pas écraser la partie locale d'un invité)
   useEffect(() => {
     if (mp.role === 'guest') return;
     try {
@@ -413,7 +406,6 @@ export default function App() {
 
   const handleSetSelectedMeeples = (newMeeples) => {
     setSelectedMeeples(newMeeples);
-    // Mettre à jour meepleOwners pour les pions ajoutés/retirés par l'hôte
     setMeepleOwners(prev => {
       const next = {};
       newMeeples.forEach(id => {
@@ -425,7 +417,6 @@ export default function App() {
   };
 
   const handleCreateMultiplayerSession = () => {
-    // Marquer les pions déjà choisis comme appartenant à l'hôte
     setMeepleOwners(prev => {
       const next = { ...prev };
       selectedMeeples.forEach(id => {
@@ -575,7 +566,6 @@ export default function App() {
   const renderActionButton = () => {
     const baseBtnClass = "flex-1 py-3 px-4 rounded-2xl font-bold font-display text-sm flex items-center justify-center gap-1.5 transition-all";
 
-    // Barre d'action dédiée à l'Invité
     if (mp.role === 'guest') {
       if (currentStep === 3 && myMeepleId) {
         const isMyGridReady = Boolean(readyPlayers[myMeepleId]);
@@ -610,7 +600,6 @@ export default function App() {
       );
     }
 
-    // Barre d'action Solo / Hôte
     switch (currentStep) {
       case 0:
         return (
@@ -702,7 +691,7 @@ export default function App() {
       {/* Splash Screen */}
       {showSplash && <SplashScreen onFinish={() => setShowSplash(false)} />}
 
-      {/* Voile Éco OLED Noir Pur (Anti-Veille actif sans consommer la batterie) */}
+      {/* Voile Éco OLED Noir Pur */}
       {wakeLock.isDimmed && (
         <div
           onPointerDown={(e) => {
@@ -721,7 +710,7 @@ export default function App() {
             </p>
             {mp.role !== 'solo' && (
               <p className="text-[11px] font-mono text-emerald-500/80">
-                ● Salle {mp.roomCode} maintenue en ligne
+                ● Salon {mp.roomCode} maintenu en ligne
               </p>
             )}
             <p className="text-[11px] text-zinc-600 pt-2">
@@ -731,7 +720,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Barre flottante PC (en haut à droite) pour basculer le cadre smartphone en 1 clic */}
+      {/* Barre flottante PC */}
       <div className="hidden md:flex fixed top-4 right-4 z-40 items-center gap-2 bg-white/90 dark:bg-zinc-900/90 backdrop-blur-md border border-zinc-200/80 dark:border-zinc-800 px-3 py-1.5 rounded-2xl shadow-soft">
         <button
           type="button"
@@ -753,7 +742,7 @@ export default function App() {
           ? 'md:max-w-[412px] md:my-auto md:max-h-[890px] md:rounded-[42px] md:border-[7px] md:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 md:shadow-2xl relative' 
           : 'max-w-md bg-zinc-50 dark:bg-zinc-950'
       }`}>
-        {/* Header Moderne & Épuré */}
+        {/* Header Moderne & Minimaliste */}
         <header className="shrink-0 w-full px-4 pt-3.5 pb-2.5 flex items-center justify-between bg-white/80 dark:bg-zinc-950/80 backdrop-blur-xl border-b border-zinc-200/70 dark:border-zinc-900 z-30">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-amber-500 text-zinc-950 flex items-center justify-center shadow-xs flex-shrink-0">
@@ -770,7 +759,6 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 flex-shrink-0">
-            {/* Pilule live si Multijoueur actif */}
             {mp.role !== 'solo' && (
               <button
                 type="button"
@@ -785,7 +773,7 @@ export default function App() {
                     ? 'bg-rose-500/10 border-rose-500/30 text-rose-600 dark:text-rose-400'
                     : 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400'
                 }`}
-                title="Ouvrir la session multijoueur"
+                title="Ouvrir le salon multijoueur"
               >
                 <span className={`w-1.5 h-1.5 rounded-full ${
                   mp.status === 'connected'
@@ -798,7 +786,6 @@ export default function App() {
               </button>
             )}
 
-            {/* Bouton rapide Thème (Clair / Sombre / Auto) */}
             <button
               type="button"
               onClick={() => {
@@ -936,7 +923,7 @@ export default function App() {
         </footer>
       </div>
 
-      {/* Modale Multijoueur & QR Code */}
+      {/* Modale Multijoueur & Salon */}
       <MultiplayerModal
         isOpen={isMultiplayerOpen}
         onClose={() => setIsMultiplayerOpen(false)}
@@ -956,216 +943,41 @@ export default function App() {
         onReconnect={() => mp.reconnect()}
       />
 
-      {/* Modale Paramètres Style iOS Sheet */}
-      {isSettingsOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-zinc-950/60 dark:bg-zinc-950/80 backdrop-blur-md animate-fade-in overflow-y-auto">
-          <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-3xl p-5 w-full max-w-sm shadow-2xl space-y-4 relative my-auto">
-            <div className="flex items-center justify-between">
-              <span className="font-display font-extrabold text-base text-zinc-900 dark:text-zinc-100">
-                Paramètres
-              </span>
-              <button
-                type="button"
-                onClick={() => setIsSettingsOpen(false)}
-                className="p-1.5 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white"
-              >
-                <X size={16} />
-              </button>
-            </div>
+      {/* Modale Partager & Installer l'Application */}
+      <ShareAppModal
+        isOpen={isShareOpen}
+        onClose={() => setIsShareOpen(false)}
+        canPromptInstall={pwaInstall.canPromptInstall}
+        isStandalone={pwaInstall.isStandalone}
+        isIos={pwaInstall.isIos}
+        onPromptInstall={pwaInstall.promptInstall}
+      />
 
-            <div className="space-y-3">
-              {/* Accès Multijoueur & QR Code directement dans les Paramètres */}
-              <button
-                type="button"
-                onClick={() => {
-                  playClickSound();
-                  setIsSettingsOpen(false);
-                  setIsMultiplayerOpen(true);
-                }}
-                className="w-full p-3.5 rounded-2xl bg-amber-500/10 dark:bg-amber-500/10 border border-amber-500/25 flex items-center justify-between text-left hover:bg-amber-500/15 transition-colors"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-9 h-9 rounded-xl bg-amber-500 text-zinc-950 flex items-center justify-center flex-shrink-0">
-                    <QrCode size={18} />
-                  </div>
-                  <div>
-                    <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 block">
-                      {mp.role === 'host'
-                        ? `QR Code • Session ${mp.roomCode}`
-                        : mp.role === 'guest'
-                        ? `Session ${mp.roomCode} (Invité)`
-                        : 'Multijoueur & QR Code'}
-                    </span>
-                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">
-                      {mp.role === 'host'
-                        ? `${mp.connectedClientsCount} appareil(s) connecté(s)`
-                        : mp.role === 'guest'
-                        ? 'Voir le statut ou quitter la session'
-                        : 'Inviter les joueurs sur leurs smartphones'}
-                    </span>
-                  </div>
-                </div>
-                <ChevronRight size={16} className="text-amber-600 dark:text-amber-400 flex-shrink-0" />
-              </button>
-
-              {/* Segmented Control Thème */}
-              <div className="space-y-1.5">
-                <span className="text-[11px] font-semibold text-zinc-500 dark:text-zinc-400 uppercase tracking-wider px-1">
-                  Apparence
-                </span>
-                <div className="grid grid-cols-3 gap-1 bg-zinc-100 dark:bg-zinc-950 p-1 rounded-2xl border border-zinc-200/70 dark:border-zinc-800">
-                  {[
-                    { id: 'light', label: 'Clair', icon: Sun },
-                    { id: 'dark', label: 'Sombre', icon: Moon },
-                    { id: 'auto', label: 'Auto', icon: Laptop }
-                  ].map(({ id, label, icon: Icon }) => {
-                    const active = themeMode === id;
-                    return (
-                      <button
-                        key={id}
-                        type="button"
-                        onClick={() => {
-                          playClickSound();
-                          setThemeMode(id);
-                        }}
-                        className={`py-2 px-2 rounded-xl text-xs font-semibold flex items-center justify-center gap-1.5 transition-all ${
-                          active
-                            ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs'
-                            : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
-                        }`}
-                      >
-                        <Icon size={13} />
-                        <span>{label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Groupe Audio, Haptique & Anti-Veille */}
-              <div className="bg-zinc-50 dark:bg-zinc-950/60 rounded-2xl border border-zinc-200/70 dark:border-zinc-800/80 divide-y divide-zinc-200/60 dark:divide-zinc-800/70 overflow-hidden">
-                {/* Anti-Veille & Éco OLED */}
-                <div className="flex items-center justify-between p-3.5">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
-                      <ShieldCheck size={16} />
-                    </div>
-                    <div>
-                      <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 block">Anti-Veille & Éco OLED</span>
-                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">Garde le jeu & le P2P actifs</span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={keepAwake}
-                    onClick={handleToggleKeepAwake}
-                    className={`w-11 h-6 flex items-center rounded-full p-0.5 transition-colors ${
-                      keepAwake ? 'bg-emerald-500 justify-end' : 'bg-zinc-300 dark:bg-zinc-800 justify-start'
-                    }`}
-                  >
-                    <span className="w-5 h-5 rounded-full bg-white shadow-xs" />
-                  </button>
-                </div>
-
-                {/* Son */}
-                <div className="flex items-center justify-between p-3.5">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center">
-                      {soundOn ? <Volume2 size={16} /> : <VolumeX size={16} />}
-                    </div>
-                    <div>
-                      <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 block">Effets sonores</span>
-                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">Sons d'interface et de tuiles</span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={soundOn}
-                    onClick={handleToggleSound}
-                    className={`w-11 h-6 flex items-center rounded-full p-0.5 transition-colors ${
-                      soundOn ? 'bg-amber-500 justify-end' : 'bg-zinc-300 dark:bg-zinc-800 justify-start'
-                    }`}
-                  >
-                    <span className="w-5 h-5 rounded-full bg-white shadow-xs" />
-                  </button>
-                </div>
-
-                {/* Vibrations */}
-                <div className="flex items-center justify-between p-3.5">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-indigo-500/10 text-indigo-500 flex items-center justify-center">
-                      <Vibrate size={16} />
-                    </div>
-                    <div>
-                      <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 block">Retours haptiques</span>
-                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">Vibrations au toucher</span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={hapticOn}
-                    onClick={handleToggleHaptic}
-                    className={`w-11 h-6 flex items-center rounded-full p-0.5 transition-colors ${
-                      hapticOn ? 'bg-indigo-500 justify-end' : 'bg-zinc-300 dark:bg-zinc-800 justify-start'
-                    }`}
-                  >
-                    <span className="w-5 h-5 rounded-full bg-white shadow-xs" />
-                  </button>
-                </div>
-
-                {/* Simulateur PC */}
-                <div className="hidden md:flex items-center justify-between p-3.5">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-xl bg-zinc-500/10 text-zinc-500 flex items-center justify-center">
-                      {isMobileFrame ? <Monitor size={16} /> : <Smartphone size={16} />}
-                    </div>
-                    <div>
-                      <span className="text-xs font-bold text-zinc-900 dark:text-zinc-100 block">Cadre S25 Ultra</span>
-                      <span className="text-[11px] text-zinc-500 dark:text-zinc-400 block">Format 19.5:9 sur ordinateur</span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playClickSound();
-                      setIsMobileFrame(!isMobileFrame);
-                    }}
-                    className="px-2.5 py-1 rounded-xl bg-zinc-200/80 dark:bg-zinc-800 text-xs font-semibold text-zinc-800 dark:text-zinc-200"
-                  >
-                    {isMobileFrame ? 'Actif' : 'Inactif'}
-                  </button>
-                </div>
-              </div>
-
-              {/* Remise à Zéro Totale */}
-              <div className="pt-1 space-y-2">
-                <button
-                  type="button"
-                  onClick={handleResetGame}
-                  className={`w-full py-3 px-4 rounded-2xl border font-bold text-xs flex items-center justify-center gap-2 transition-all ${
-                    confirmReset
-                      ? 'bg-rose-600 text-white border-rose-500 animate-pulse'
-                      : 'bg-rose-500/10 border-rose-500/20 text-rose-600 dark:text-rose-400 hover:bg-rose-500/15'
-                  }`}
-                >
-                  <RotateCcw size={14} />
-                  <span>
-                    {confirmReset
-                      ? 'Confirmer la réinitialisation ?'
-                      : 'Réinitialiser la partie'}
-                  </span>
-                </button>
-                <p className="text-[10px] text-center text-zinc-400 dark:text-zinc-600 font-mono">
-                  KingdomiGuide v2.2
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Modale Paramètres organisée par catégories */}
+      <SettingsModal
+        isOpen={isSettingsOpen}
+        onClose={() => setIsSettingsOpen(false)}
+        mpRole={mp.role}
+        mpRoomCode={mp.roomCode}
+        mpConnectedCount={mp.connectedClientsCount}
+        onOpenMultiplayer={() => setIsMultiplayerOpen(true)}
+        onOpenShareApp={() => setIsShareOpen(true)}
+        canPromptInstall={pwaInstall.canPromptInstall}
+        isStandalone={pwaInstall.isStandalone}
+        onPromptInstall={pwaInstall.promptInstall}
+        themeMode={themeMode}
+        setThemeMode={setThemeMode}
+        isMobileFrame={isMobileFrame}
+        setIsMobileFrame={setIsMobileFrame}
+        keepAwake={keepAwake}
+        onToggleKeepAwake={handleToggleKeepAwake}
+        soundOn={soundOn}
+        onToggleSound={handleToggleSound}
+        hapticOn={hapticOn}
+        onToggleHaptic={handleToggleHaptic}
+        confirmReset={confirmReset}
+        onResetGame={handleResetGame}
+      />
     </div>
   );
 }
