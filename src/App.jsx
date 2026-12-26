@@ -942,6 +942,7 @@ export default function App() {
         onClose={() => setIsMultiplayerOpen(false)}
         role={mp.role}
         roomCode={mp.roomCode}
+        brokerIndex={mp.brokerIndex}
         status={mp.status}
         errorMessage={mp.errorMessage}
         connectedClientsCount={mp.connectedClientsCount}
@@ -1140,7 +1141,7 @@ export default function App() {
               </div>
 
               {/* Remise à Zéro Totale */}
-              <div className="pt-1">
+              <div className="pt-1 space-y-2">
                 <button
                   type="button"
                   onClick={handleResetGame}
@@ -1157,6 +1158,9 @@ export default function App() {
                       : 'Réinitialiser la partie'}
                   </span>
                 </button>
+                <p className="text-[10px] text-center text-zinc-400 dark:text-zinc-600 font-mono">
+                  KingdomiGuide v2.2
+                </p>
               </div>
             </div>
           </div>

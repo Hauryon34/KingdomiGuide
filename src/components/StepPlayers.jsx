@@ -87,24 +87,24 @@ export default function StepPlayers({
                 <>
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                   <QrCode size={13} />
-                  <span>Session {mpRoomCode} • {mpConnectedCount} {mpConnectedCount > 1 ? 'invités' : 'invité'}</span>
+                  <span>Salon {mpRoomCode} • {mpConnectedCount} {mpConnectedCount > 1 ? 'invités' : 'invité'}</span>
                 </>
               ) : isGuest ? (
                 mpStatus === 'connected' ? (
                   <>
                     <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    <span>Connecté à {mpRoomCode}</span>
+                    <span>Connecté au salon {mpRoomCode}</span>
                   </>
                 ) : (
                   <>
                     <RefreshCw size={12} className={mpStatus === 'error' ? 'text-rose-500' : 'animate-spin text-amber-500'} />
-                    <span>{mpStatus === 'error' ? `Déconnecté (${mpRoomCode})` : `Connexion à ${mpRoomCode}…`}</span>
+                    <span>{mpStatus === 'error' ? `Déconnecté (${mpRoomCode})` : `Connexion au salon ${mpRoomCode}…`}</span>
                   </>
                 )
               ) : (
                 <>
                   <QrCode size={13} className="text-amber-500" />
-                  <span>Inviter des joueurs (QR Code)</span>
+                  <span>Créer un salon</span>
                 </>
               )}
             </button>

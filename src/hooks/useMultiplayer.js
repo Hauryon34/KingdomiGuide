@@ -3,15 +3,16 @@ import mqtt from 'mqtt';
 import {
   generateRoomCode,
   normalizeRoomCode,
-  getRoomCodeFromUrl,
+  getRoomParamsFromUrl,
   clearRoomCodeFromUrl,
   getOrCreateClientId,
   saveMultiplayerSession,
   loadMultiplayerSession
 } from '../utils/multiplayerProtocol';
 
-// Brokers MQTT publics sur WebSocket sécurisé (WSS / TLS) — passent 100% des 4G/5G, Wi-Fi et navigateurs mobiles
+// Serveurs MQTT sur WebSocket sécurisé (WSS / TLS) — Port 443 standard en priorité !
 const MQTT_BROKERS = [
+  'wss://mqtt.eclipseprojects.io:443/mqtt',
   'wss://broker.emqx.io:8084/mqtt',
   'wss://broker.hivemq.com:8884/mqtt'
 ];
@@ -30,14 +31,14 @@ function getTopics(code) {
 }
 
 /**
- * Hook Multijoueur temps réel sur WebSocket sécurisé (MQTT over WSS)
- * Fiable sur Wi-Fi, 4G/5G, Android Chrome, Samsung Internet et Safari iOS.
+ * Hook Multijoueur temps réel sur WebSocket sécurisé (Port 443 en priorité + failover propre)
  */
 export function useMultiplayer({ getLatestState, onHostReceiveAction, onGuestReceiveState }) {
   const clientIdRef = useRef(getOrCreateClientId());
 
   const [role, setRole] = useState('solo'); // 'solo' | 'host' | 'guest'
   const [roomCode, setRoomCode] = useState('');
+  const [brokerIndex, setBrokerIndex] = useState(0);
   const [status, setStatus] = useState('idle'); // 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'error'
   const [errorMessage, setErrorMessage] = useState(null);
   const [connectedClientsCount, setConnectedClientsCount] = useState(0);
@@ -48,7 +49,9 @@ export function useMultiplayer({ getLatestState, onHostReceiveAction, onGuestRec
   const activeGuestsRef = useRef(new Map()); // clientId -> lastSeenTs
   const heartbeatRef = useRef(null);
   const pruneRef = useRef(null);
-  const hostWaitTimeoutRef = useRef(null);
+  const joinRetryRef = useRef(null);
+  const connectTimeoutRef = useRef(null);
+  const hasConnectedOnceRef = useRef(false);
   const hasSyncedRef = useRef(false);
   const intentionalCloseRef = useRef(false);
 
@@ -71,12 +74,17 @@ export function useMultiplayer({ getLatestState, onHostReceiveAction, onGuestRec
       clearInterval(pruneRef.current);
       pruneRef.current = null;
     }
-    if (hostWaitTimeoutRef.current) {
-      clearTimeout(hostWaitTimeoutRef.current);
-      hostWaitTimeoutRef.current = null;
+    if (joinRetryRef.current) {
+      clearTimeout(joinRetryRef.current);
+      joinRetryRef.current = null;
+    }
+    if (connectTimeoutRef.current) {
+      clearTimeout(connectTimeoutRef.current);
+      connectTimeoutRef.current = null;
     }
     activeGuestsRef.current.clear();
     setConnectedClientsCount(0);
+    hasConnectedOnceRef.current = false;
     hasSyncedRef.current = false;
     activeTopicsRef.current = null;
 
@@ -109,51 +117,66 @@ export function useMultiplayer({ getLatestState, onHostReceiveAction, onGuestRec
     }
   }, []);
 
-  const createSession = useCallback((requestedCode = null, brokerIndex = 0) => {
+  const createSession = useCallback((requestedCode = null, targetBrokerIdx = 0) => {
     intentionalCloseRef.current = true;
     cleanupClient();
     intentionalCloseRef.current = false;
 
     const code = normalizeRoomCode(requestedCode || generateRoomCode());
+    const safeBrokerIdx = targetBrokerIdx >= 0 && targetBrokerIdx < MQTT_BROKERS.length ? targetBrokerIdx : 0;
     const topics = getTopics(code);
     activeTopicsRef.current = topics;
     hostSessionIdRef.current = `${clientIdRef.current}_${Date.now()}`;
 
     setRole('host');
     setRoomCode(code);
+    setBrokerIndex(safeBrokerIdx);
     setStatus('connecting');
     setErrorMessage(null);
 
-    const brokerUrl = MQTT_BROKERS[brokerIndex] || MQTT_BROKERS[0];
+    const brokerUrl = MQTT_BROKERS[safeBrokerIdx];
+    const shortRand = Math.random().toString(16).slice(2, 6);
     const client = mqtt.connect(brokerUrl, {
-      clientId: `kg_h_${clientIdRef.current}_${Math.random().toString(16).slice(2, 6)}`,
+      clientId: `kgh_${clientIdRef.current}_${shortRand}`.slice(0, 22),
+      protocolId: 'MQTT',
+      protocolVersion: 4,
       clean: true,
-      connectTimeout: 6000,
-      reconnectPeriod: 2000,
+      connectTimeout: 4500,
+      reconnectPeriod: 0, // Pas de boucle aveugle avant le 1er connect : on gère le failover proprement
       keepalive: 25
     });
     mqttRef.current = client;
 
-    // Failover si le broker principal ne répond pas sous 6s
-    hostWaitTimeoutRef.current = setTimeout(() => {
-      if (!client.connected && !intentionalCloseRef.current) {
-        if (brokerIndex + 1 < MQTT_BROKERS.length) {
-          createSession(code, brokerIndex + 1);
-        } else {
-          setStatus('error');
-          setErrorMessage("Impossible de joindre le serveur temps réel. Vérifiez votre connexion Internet.");
-        }
+    const handleFailover = () => {
+      if (intentionalCloseRef.current || hasConnectedOnceRef.current) return;
+      if (safeBrokerIdx + 1 < MQTT_BROKERS.length) {
+        createSession(code, safeBrokerIdx + 1);
+      } else {
+        cleanupClient();
+        setStatus('error');
+        setErrorMessage("Connexion au serveur impossible. Vérifiez votre accès Internet puis réessayez.");
       }
-    }, 6500);
+    };
+
+    connectTimeoutRef.current = setTimeout(() => {
+      if (!client.connected && !hasConnectedOnceRef.current) {
+        handleFailover();
+      }
+    }, 5000);
 
     client.on('connect', () => {
-      if (hostWaitTimeoutRef.current) {
-        clearTimeout(hostWaitTimeoutRef.current);
-        hostWaitTimeoutRef.current = null;
+      if (connectTimeoutRef.current) {
+        clearTimeout(connectTimeoutRef.current);
+        connectTimeoutRef.current = null;
+      }
+      hasConnectedOnceRef.current = true;
+      // Une fois connecté, activer la reconnexion automatique propre
+      if (client.options) {
+        client.options.reconnectPeriod = 2500;
       }
       setStatus('connected');
       setErrorMessage(null);
-      saveMultiplayerSession({ role: 'host', roomCode: code });
+      saveMultiplayerSession({ role: 'host', roomCode: code, brokerIndex: safeBrokerIdx });
 
       client.subscribe([topics.actions, topics.presence], { qos: 0 }, () => {
         const snapshot = getLatestStateRef.current?.();
@@ -223,19 +246,26 @@ export function useMultiplayer({ getLatestState, onHostReceiveAction, onGuestRec
     });
 
     client.on('reconnect', () => {
-      if (!intentionalCloseRef.current) {
+      if (!intentionalCloseRef.current && hasConnectedOnceRef.current) {
         setStatus('reconnecting');
       }
     });
 
     client.on('offline', () => {
-      if (!intentionalCloseRef.current) {
+      if (!intentionalCloseRef.current && hasConnectedOnceRef.current) {
         setStatus('reconnecting');
       }
     });
 
     client.on('error', () => {
-      if (!intentionalCloseRef.current) {
+      if (intentionalCloseRef.current) return;
+      if (!hasConnectedOnceRef.current) {
+        if (connectTimeoutRef.current) {
+          clearTimeout(connectTimeoutRef.current);
+          connectTimeoutRef.current = null;
+        }
+        handleFailover();
+      } else {
         setStatus('reconnecting');
       }
     });
@@ -252,7 +282,6 @@ export function useMultiplayer({ getLatestState, onHostReceiveAction, onGuestRec
           JSON.stringify({ type: 'ROOM_CLOSED', hostId: hostSessionIdRef.current, ts: Date.now() }),
           { retain: false, qos: 0 }
         );
-        // Nettoyer le message retenu du broker
         client.publish(topics.state, '', { retain: true, qos: 0 });
       } catch {
         // Ignore
@@ -261,6 +290,7 @@ export function useMultiplayer({ getLatestState, onHostReceiveAction, onGuestRec
     cleanupClient();
     setRole('solo');
     setRoomCode('');
+    setBrokerIndex(0);
     setStatus('idle');
     setErrorMessage(null);
     saveMultiplayerSession(null);
@@ -285,16 +315,17 @@ export function useMultiplayer({ getLatestState, onHostReceiveAction, onGuestRec
     cleanupClient();
     setRole('solo');
     setRoomCode('');
+    setBrokerIndex(0);
     setStatus('idle');
     setErrorMessage(reasonMsg);
     saveMultiplayerSession(null);
     clearRoomCodeFromUrl();
   }, [cleanupClient]);
 
-  const joinSession = useCallback((rawCode, brokerIndex = 0) => {
+  const joinSession = useCallback((rawCode, targetBrokerIdx = 0) => {
     const code = normalizeRoomCode(rawCode);
     if (code.length !== 4) {
-      setErrorMessage("Le code de session doit contenir 4 caractères.");
+      setErrorMessage("Le code du salon doit contenir 4 caractères.");
       return;
     }
 
@@ -302,39 +333,56 @@ export function useMultiplayer({ getLatestState, onHostReceiveAction, onGuestRec
     cleanupClient();
     intentionalCloseRef.current = false;
 
+    const safeBrokerIdx = targetBrokerIdx >= 0 && targetBrokerIdx < MQTT_BROKERS.length ? targetBrokerIdx : 0;
     const topics = getTopics(code);
     activeTopicsRef.current = topics;
     hasSyncedRef.current = false;
 
     setRole('guest');
     setRoomCode(code);
+    setBrokerIndex(safeBrokerIdx);
     setStatus('connecting');
     setErrorMessage(null);
-    saveMultiplayerSession({ role: 'guest', roomCode: code });
+    saveMultiplayerSession({ role: 'guest', roomCode: code, brokerIndex: safeBrokerIdx });
 
-    const brokerUrl = MQTT_BROKERS[brokerIndex] || MQTT_BROKERS[0];
+    const brokerUrl = MQTT_BROKERS[safeBrokerIdx];
+    const shortRand = Math.random().toString(16).slice(2, 6);
     const client = mqtt.connect(brokerUrl, {
-      clientId: `kg_g_${clientIdRef.current}_${Math.random().toString(16).slice(2, 6)}`,
+      clientId: `kgg_${clientIdRef.current}_${shortRand}`.slice(0, 22),
+      protocolId: 'MQTT',
+      protocolVersion: 4,
       clean: true,
-      connectTimeout: 6000,
-      reconnectPeriod: 2000,
+      connectTimeout: 4500,
+      reconnectPeriod: 0,
       keepalive: 25
     });
     mqttRef.current = client;
 
-    hostWaitTimeoutRef.current = setTimeout(() => {
-      if (!hasSyncedRef.current && !intentionalCloseRef.current) {
-        if (!client.connected && brokerIndex + 1 < MQTT_BROKERS.length) {
-          joinSession(code, brokerIndex + 1);
-        } else {
-          setStatus('error');
-          setErrorMessage(`Session ${code} introuvable ou hôte hors-ligne. Vérifiez le code.`);
-        }
+    const handleGuestFailover = () => {
+      if (intentionalCloseRef.current || hasSyncedRef.current) return;
+      if (safeBrokerIdx + 1 < MQTT_BROKERS.length) {
+        joinSession(code, safeBrokerIdx + 1);
+      } else {
+        cleanupClient();
+        setStatus('error');
+        setErrorMessage(`Salon ${code} introuvable ou hôte hors-ligne. Vérifiez le code.`);
       }
-    }, 8500);
+    };
+
+    connectTimeoutRef.current = setTimeout(() => {
+      if (!hasSyncedRef.current) {
+        handleGuestFailover();
+      }
+    }, 6500);
 
     client.on('connect', () => {
-      client.subscribe(topics.state, { qos: 0 }, () => {
+      hasConnectedOnceRef.current = true;
+      if (client.options) {
+        client.options.reconnectPeriod = 2500;
+      }
+
+      const sendJoinAnnouncement = () => {
+        if (!client.connected) return;
         try {
           client.publish(
             topics.presence,
@@ -344,6 +392,17 @@ export function useMultiplayer({ getLatestState, onHostReceiveAction, onGuestRec
         } catch {
           // Ignore
         }
+      };
+
+      client.subscribe(topics.state, { qos: 0 }, () => {
+        sendJoinAnnouncement();
+        // Relance de sécurité 1.5s après si l'état n'est pas encore arrivé
+        if (joinRetryRef.current) clearTimeout(joinRetryRef.current);
+        joinRetryRef.current = setTimeout(() => {
+          if (!hasSyncedRef.current && client.connected) {
+            sendJoinAnnouncement();
+          }
+        }, 1500);
       });
 
       if (heartbeatRef.current) clearInterval(heartbeatRef.current);
@@ -371,18 +430,21 @@ export function useMultiplayer({ getLatestState, onHostReceiveAction, onGuestRec
         if (!msg || typeof msg !== 'object') return;
 
         if (msg.type === 'ROOM_CLOSED') {
-          leaveSession("L'hôte a fermé la session multijoueur.");
+          leaveSession("L'hôte a fermé le salon.");
           return;
         }
 
         if (msg.type === 'STATE_SYNC' && msg.state) {
-          // Ignorer un éventuel vieux message retenu expiré
           if (typeof msg.ts === 'number' && Date.now() - msg.ts > STALE_RETAINED_MS) {
             return;
           }
-          if (hostWaitTimeoutRef.current) {
-            clearTimeout(hostWaitTimeoutRef.current);
-            hostWaitTimeoutRef.current = null;
+          if (connectTimeoutRef.current) {
+            clearTimeout(connectTimeoutRef.current);
+            connectTimeoutRef.current = null;
+          }
+          if (joinRetryRef.current) {
+            clearTimeout(joinRetryRef.current);
+            joinRetryRef.current = null;
           }
           hasSyncedRef.current = true;
           setStatus('connected');
@@ -395,19 +457,26 @@ export function useMultiplayer({ getLatestState, onHostReceiveAction, onGuestRec
     });
 
     client.on('reconnect', () => {
-      if (!intentionalCloseRef.current) {
+      if (!intentionalCloseRef.current && hasSyncedRef.current) {
         setStatus('reconnecting');
       }
     });
 
     client.on('offline', () => {
-      if (!intentionalCloseRef.current) {
+      if (!intentionalCloseRef.current && hasSyncedRef.current) {
         setStatus('reconnecting');
       }
     });
 
     client.on('error', () => {
-      if (!intentionalCloseRef.current) {
+      if (intentionalCloseRef.current) return;
+      if (!hasConnectedOnceRef.current) {
+        if (connectTimeoutRef.current) {
+          clearTimeout(connectTimeoutRef.current);
+          connectTimeoutRef.current = null;
+        }
+        handleGuestFailover();
+      } else {
         setStatus('reconnecting');
       }
     });
@@ -435,22 +504,22 @@ export function useMultiplayer({ getLatestState, onHostReceiveAction, onGuestRec
 
   const reconnect = useCallback(() => {
     if (role === 'guest' && roomCode) {
-      joinSession(roomCode);
+      joinSession(roomCode, 0);
     } else if (role === 'host' && roomCode) {
-      createSession(roomCode);
+      createSession(roomCode, 0);
     }
   }, [role, roomCode, joinSession, createSession]);
 
   // Auto-join si ?room=XXXX présent dans l'URL, ou reprise de session invité en cas de refresh
   useEffect(() => {
-    const urlCode = getRoomCodeFromUrl();
+    const { roomCode: urlCode, brokerIndex: urlBroker } = getRoomParamsFromUrl();
     if (urlCode) {
-      joinSession(urlCode);
+      joinSession(urlCode, urlBroker);
       return;
     }
     const savedSession = loadMultiplayerSession();
     if (savedSession?.role === 'guest' && savedSession?.roomCode) {
-      joinSession(savedSession.roomCode);
+      joinSession(savedSession.roomCode, savedSession.brokerIndex || 0);
     }
   }, [joinSession]);
 
@@ -468,20 +537,20 @@ export function useMultiplayer({ getLatestState, onHostReceiveAction, onGuestRec
             { qos: 0 }
           );
         } else {
-          joinSession(roomCode);
+          joinSession(roomCode, brokerIndex);
         }
       } else if (role === 'host' && roomCode) {
         if (client?.connected) {
           const snapshot = getLatestStateRef.current?.();
           if (snapshot) broadcastState(snapshot);
         } else {
-          createSession(roomCode);
+          createSession(roomCode, brokerIndex);
         }
       }
     };
     document.addEventListener('visibilitychange', handleVisibility);
     return () => document.removeEventListener('visibilitychange', handleVisibility);
-  }, [role, roomCode, joinSession, createSession, broadcastState]);
+  }, [role, roomCode, brokerIndex, joinSession, createSession, broadcastState]);
 
   // Nettoyage à la fermeture
   useEffect(() => {
@@ -494,6 +563,7 @@ export function useMultiplayer({ getLatestState, onHostReceiveAction, onGuestRec
   return {
     role,
     roomCode,
+    brokerIndex,
     status,
     errorMessage,
     connectedClientsCount,

@@ -4,14 +4,23 @@ import App from './App.jsx';
 import './index.css';
 import { registerSW } from 'virtual:pwa-register';
 
-// Register Service Worker for 100% offline cache
-registerSW({
+// Rechargement automatique propre lorsqu'une nouvelle version PWA est disponible
+let isRefreshing = false;
+if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (isRefreshing) return;
+    isRefreshing = true;
+    window.location.reload();
+  });
+}
+
+const updateSW = registerSW({
   immediate: true,
   onNeedRefresh() {
-    console.log('Nouvelle version disponible.');
+    updateSW(true);
   },
   onOfflineReady() {
-    console.log('Application prête à fonctionner 100% hors-ligne.');
+    // Prêt pour le fonctionnement hors-ligne
   }
 });
 

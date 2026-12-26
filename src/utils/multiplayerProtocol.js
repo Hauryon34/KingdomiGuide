@@ -23,22 +23,36 @@ export function peerIdFromRoomCode(code) {
   return `${ROOM_PREFIX}${normalizeRoomCode(code)}`;
 }
 
-export function getRoomCodeFromUrl() {
-  if (typeof window === 'undefined') return null;
+export function getRoomParamsFromUrl() {
+  if (typeof window === 'undefined') return { roomCode: null, brokerIndex: 0 };
   try {
     const params = new URLSearchParams(window.location.search);
     const code = normalizeRoomCode(params.get('room') || '');
-    return code.length === 4 ? code : null;
+    const rawServer = parseInt(params.get('s') || '0', 10);
+    const brokerIndex = Number.isInteger(rawServer) && rawServer >= 0 && rawServer <= 2 ? rawServer : 0;
+    return {
+      roomCode: code.length === 4 ? code : null,
+      brokerIndex
+    };
   } catch {
-    return null;
+    return { roomCode: null, brokerIndex: 0 };
   }
 }
 
-export function buildRoomInviteUrl(code) {
+export function getRoomCodeFromUrl() {
+  return getRoomParamsFromUrl().roomCode;
+}
+
+export function buildRoomInviteUrl(code, brokerIndex = 0) {
   if (typeof window === 'undefined') return '';
   const cleanCode = normalizeRoomCode(code);
   const url = new URL(window.location.href);
   url.searchParams.set('room', cleanCode);
+  if (brokerIndex > 0) {
+    url.searchParams.set('s', String(brokerIndex));
+  } else {
+    url.searchParams.delete('s');
+  }
   return url.toString();
 }
 
@@ -46,8 +60,16 @@ export function clearRoomCodeFromUrl() {
   if (typeof window === 'undefined') return;
   try {
     const url = new URL(window.location.href);
+    let changed = false;
     if (url.searchParams.has('room')) {
       url.searchParams.delete('room');
+      changed = true;
+    }
+    if (url.searchParams.has('s')) {
+      url.searchParams.delete('s');
+      changed = true;
+    }
+    if (changed) {
       window.history.replaceState({}, '', url.toString());
     }
   } catch {
@@ -56,11 +78,11 @@ export function clearRoomCodeFromUrl() {
 }
 
 export function getOrCreateClientId() {
-  if (typeof window === 'undefined') return 'client_ssr';
+  if (typeof window === 'undefined') return 'c_ssr00000';
   try {
     let existing = sessionStorage.getItem(CLIENT_ID_STORAGE_KEY);
-    if (!existing) {
-      existing = `c_${Math.random().toString(36).slice(2, 10)}_${Date.now().toString(36).slice(-4)}`;
+    if (!existing || existing.length > 12) {
+      existing = `c_${Math.random().toString(36).slice(2, 10)}`;
       sessionStorage.setItem(CLIENT_ID_STORAGE_KEY, existing);
     }
     return existing;
@@ -100,7 +122,7 @@ export function sanitizePlayerName(name) {
 const VALID_LINKS = new Set(['top', 'bottom', 'left', 'right']);
 
 /**
- * Valide et normalise une grille reçue par WebRTC (dimensions, terrains, couronnes, liaisons)
+ * Valide et normalise une grille reçue par réseau (dimensions, terrains, couronnes, liaisons)
  */
 export function sanitizeSyncedGrid(rawGrid, gridSize = 5) {
   const validTerrains = new Set(Object.keys(TERRAINS));

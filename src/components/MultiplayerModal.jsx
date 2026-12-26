@@ -24,6 +24,7 @@ export default function MultiplayerModal({
   onClose,
   role,
   roomCode,
+  brokerIndex = 0,
   status,
   errorMessage,
   connectedClientsCount,
@@ -41,7 +42,7 @@ export default function MultiplayerModal({
 
   if (!isOpen) return null;
 
-  const inviteUrl = roomCode ? buildRoomInviteUrl(roomCode) : '';
+  const inviteUrl = roomCode ? buildRoomInviteUrl(roomCode, brokerIndex) : '';
   const canNativeShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
 
   const handleCopyLink = async () => {
@@ -124,7 +125,7 @@ export default function MultiplayerModal({
                 Multijoueur
               </span>
               <span className="text-[11px] text-zinc-400 dark:text-zinc-500 block">
-                Synchronisation temps réel
+                Jouez à plusieurs facilement
               </span>
             </div>
           </div>
@@ -158,7 +159,7 @@ export default function MultiplayerModal({
                   Héberger une partie
                 </span>
                 <p className="text-[11px] text-zinc-500 dark:text-zinc-400 leading-relaxed">
-                  Générez un QR Code : chaque joueur scanne avec son téléphone pour remplir son propre royaume en parallèle.
+                  Créez un salon où chaque participant suit l'avancée de la partie sur son smartphone.
                 </p>
               </div>
               <button
@@ -170,7 +171,7 @@ export default function MultiplayerModal({
                 className="w-full py-3 px-4 rounded-xl bg-zinc-900 dark:bg-amber-500 text-white dark:text-zinc-950 font-bold font-display text-xs flex items-center justify-center gap-2 shadow-sm hover:opacity-95 active:scale-[0.98] transition-all"
               >
                 <QrCode size={15} />
-                <span>Créer une session & QR Code</span>
+                <span>Créer un salon</span>
               </button>
             </div>
 
@@ -186,7 +187,7 @@ export default function MultiplayerModal({
                 maxLength={4}
                 value={joinCodeInput}
                 onChange={(e) => setJoinCodeInput(normalizeRoomCode(e.target.value))}
-                placeholder="CODE (ex: K7M4)"
+                placeholder="ex: XXXX"
                 className="flex-1 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs font-mono font-bold tracking-widest uppercase text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 placeholder:tracking-normal placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-amber-500"
               />
               <button
