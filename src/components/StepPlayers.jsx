@@ -252,7 +252,7 @@ export default function StepPlayers({
                             });
                           }
                         }}
-                        className="bg-transparent text-xs font-medium text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none w-full"
+                        className="bg-transparent text-base sm:text-xs font-medium text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 dark:placeholder:text-zinc-500 focus:outline-none w-full"
                       />
                     )}
                   </div>

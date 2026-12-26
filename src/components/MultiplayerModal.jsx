@@ -112,7 +112,7 @@ export default function MultiplayerModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-zinc-950/60 dark:bg-zinc-950/80 backdrop-blur-md animate-fade-in overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center safe-modal-backdrop bg-zinc-950/60 dark:bg-zinc-950/80 backdrop-blur-md animate-fade-in overflow-y-auto">
       <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-3xl p-5 w-full max-w-sm shadow-2xl space-y-4 relative my-auto max-h-[90vh] overflow-y-auto">
         {/* Header */}
         <div className="flex items-center justify-between">
@@ -188,7 +188,7 @@ export default function MultiplayerModal({
                 value={joinCodeInput}
                 onChange={(e) => setJoinCodeInput(normalizeRoomCode(e.target.value))}
                 placeholder="ex: K7M4"
-                className="flex-1 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs font-mono font-bold tracking-widest uppercase text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 placeholder:normal-case placeholder:tracking-normal placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-amber-500"
+                className="flex-1 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2 text-base sm:text-xs font-mono font-bold tracking-widest uppercase text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 placeholder:normal-case placeholder:tracking-normal placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-amber-500"
               />
               <button
                 type="submit"

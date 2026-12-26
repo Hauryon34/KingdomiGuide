@@ -56,7 +56,7 @@ export default function SettingsModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-zinc-950/60 dark:bg-zinc-950/80 backdrop-blur-md animate-fade-in">
+    <div className="fixed inset-0 z-50 flex items-center justify-center safe-modal-backdrop bg-zinc-950/60 dark:bg-zinc-950/80 backdrop-blur-md animate-fade-in">
       <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-3xl w-full max-w-sm shadow-2xl flex flex-col max-h-[86dvh] overflow-hidden">
         {/* En-tête fixe */}
         <div className="shrink-0 flex items-center justify-between px-5 pt-5 pb-3 border-b border-zinc-100 dark:border-zinc-800/80">
@@ -355,7 +355,7 @@ export default function SettingsModal({
               </span>
             </button>
             <p className="text-[10px] text-center text-zinc-400 dark:text-zinc-600 font-mono pt-1">
-              KingdomiGuide v2.3
+              KingdomiGuide v2.4
             </p>
           </section>
         </div>

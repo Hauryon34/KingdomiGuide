@@ -69,7 +69,7 @@ export default function KingdomScannerModal({
   const scoreData = detectedGrid ? calculateKingdomScore(detectedGrid) : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-zinc-950/60 dark:bg-zinc-950/80 backdrop-blur-md animate-fade-in overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center safe-modal-backdrop bg-zinc-950/60 dark:bg-zinc-950/80 backdrop-blur-md animate-fade-in overflow-y-auto">
       <div className="bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 rounded-3xl p-5 w-full max-w-md shadow-2xl space-y-4 relative my-auto max-h-[90vh] overflow-y-auto">
         {/* Close Button */}
         <button
@@ -278,7 +278,7 @@ export default function KingdomScannerModal({
                 value={apiKey}
                 placeholder="AIzaSy..."
                 onChange={(e) => setApiKey(e.target.value)}
-                className="w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-2.5 py-1.5 text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
+                className="w-full bg-white dark:bg-zinc-900 border border-zinc-200 dark:border-zinc-800 rounded-lg px-2.5 py-1.5 text-base sm:text-xs text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 focus:outline-none"
               />
             </div>
           )}

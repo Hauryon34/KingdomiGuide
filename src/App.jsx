@@ -300,6 +300,10 @@ export default function App() {
       } else {
         root.classList.remove('dark');
       }
+      const themeMeta = document.querySelector('meta[name="theme-color"]');
+      if (themeMeta) {
+        themeMeta.setAttribute('content', isDark ? '#09090b' : '#fafafa');
+      }
     };
 
     applyTheme();
@@ -742,8 +746,8 @@ export default function App() {
           ? 'md:max-w-[412px] md:my-auto md:max-h-[890px] md:rounded-[42px] md:border-[7px] md:border-zinc-800 bg-zinc-50 dark:bg-zinc-950 md:shadow-2xl relative' 
           : 'max-w-md bg-zinc-50 dark:bg-zinc-950'
       }`}>
-        {/* Header Moderne & Minimaliste */}
-        <header className="shrink-0 w-full px-4 pt-3.5 pb-2.5 flex items-center justify-between bg-white/80 dark:bg-zinc-950/80 backdrop-blur-xl border-b border-zinc-200/70 dark:border-zinc-900 z-30">
+        {/* Header Moderne & Minimaliste avec safe-area iOS/Android */}
+        <header className="shrink-0 w-full safe-header pb-2.5 flex items-center justify-between bg-white/80 dark:bg-zinc-950/80 backdrop-blur-xl border-b border-zinc-200/70 dark:border-zinc-900 z-30">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-xl bg-amber-500 text-zinc-950 flex items-center justify-center shadow-xs flex-shrink-0">
               <Crown size={16} className="fill-zinc-950" />
@@ -909,8 +913,8 @@ export default function App() {
           </div>
         </main>
 
-        {/* Footer Ancré Moderne */}
-        <footer className="shrink-0 w-full px-3 pt-2.5 pb-4 bg-white/85 dark:bg-zinc-950/85 backdrop-blur-xl border-t border-zinc-200/70 dark:border-zinc-900 z-30">
+        {/* Footer Ancré Moderne avec safe-area iOS/Android */}
+        <footer className="shrink-0 w-full safe-footer pt-2.5 bg-white/85 dark:bg-zinc-950/85 backdrop-blur-xl border-t border-zinc-200/70 dark:border-zinc-900 z-30">
           <div className="flex items-center gap-2.5 max-w-sm mx-auto w-full">
             <BreadcrumbDots
               currentStep={currentStep}
