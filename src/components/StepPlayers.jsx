@@ -1,7 +1,7 @@
 import React from 'react';
 import { MEEPLES } from '../types/kingdomino';
 import MeepleIcon from './MeepleIcon';
-import { Check, QrCode, Smartphone, Lock } from 'lucide-react';
+import { Check, QrCode, Smartphone, Lock, RefreshCw, AlertCircle } from 'lucide-react';
 import { playClickSound, triggerHaptic } from '../utils/audioHaptics';
 
 export default function StepPlayers({
@@ -10,22 +10,27 @@ export default function StepPlayers({
   playerNames,
   setPlayerNames,
   mpRole = 'solo',
+  mpStatus = 'idle',
+  mpError = null,
   mpRoomCode = '',
   mpConnectedCount = 0,
   mpClientId = '',
   meepleOwners = {},
   onOpenMultiplayer,
+  onReconnect,
   onGuestClaimMeeple,
   onGuestReleaseMeeple,
   onGuestUpdateName
 }) {
   const isGuest = mpRole === 'guest';
   const isHost = mpRole === 'host';
+  const isGuestWaitingConnection = isGuest && mpStatus !== 'connected';
 
   const handleToggle = (meepleId) => {
     const owner = meepleOwners[meepleId];
 
     if (isGuest) {
+      if (isGuestWaitingConnection) return;
       const isSelected = selectedMeeples.includes(meepleId);
       const isMine = owner === mpClientId;
       if (isSelected && !isMine) return; // Pris par un autre joueur
@@ -85,10 +90,17 @@ export default function StepPlayers({
                   <span>Session {mpRoomCode} • {mpConnectedCount} {mpConnectedCount > 1 ? 'invités' : 'invité'}</span>
                 </>
               ) : isGuest ? (
-                <>
-                  <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                  <span>Session {mpRoomCode}</span>
-                </>
+                mpStatus === 'connected' ? (
+                  <>
+                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                    <span>Connecté à {mpRoomCode}</span>
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw size={12} className={mpStatus === 'error' ? 'text-rose-500' : 'animate-spin text-amber-500'} />
+                    <span>{mpStatus === 'error' ? `Déconnecté (${mpRoomCode})` : `Connexion à ${mpRoomCode}…`}</span>
+                  </>
+                )
               ) : (
                 <>
                   <QrCode size={13} className="text-amber-500" />
@@ -98,10 +110,32 @@ export default function StepPlayers({
             </button>
           </div>
         )}
+
+        {/* Alerte de connexion en direct côté Invité */}
+        {isGuest && mpError && (
+          <div className="mt-2 p-3 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-xs text-rose-600 dark:text-rose-300 flex items-center justify-between gap-2 text-left">
+            <div className="flex items-center gap-2 min-w-0">
+              <AlertCircle size={15} className="flex-shrink-0" />
+              <span className="leading-snug">{mpError}</span>
+            </div>
+            {onReconnect && (
+              <button
+                type="button"
+                onClick={() => {
+                  playClickSound();
+                  onReconnect();
+                }}
+                className="px-2.5 py-1 rounded-xl bg-rose-500 text-white font-bold text-[11px] flex-shrink-0"
+              >
+                Réessayer
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* 2x2 Bento Grid de Figurines Modernes */}
-      <div className="grid grid-cols-2 gap-2.5">
+      <div className={`grid grid-cols-2 gap-2.5 transition-opacity ${isGuestWaitingConnection ? 'opacity-50 pointer-events-none' : ''}`}>
         {MEEPLES.map((meeple) => {
           const isSelected = selectedMeeples.includes(meeple.id);
           const owner = meepleOwners[meeple.id];

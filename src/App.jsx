@@ -840,11 +840,14 @@ export default function App() {
                 playerNames={playerNames}
                 setPlayerNames={setPlayerNames}
                 mpRole={mp.role}
+                mpStatus={mp.status}
+                mpError={mp.errorMessage}
                 mpRoomCode={mp.roomCode}
                 mpConnectedCount={mp.connectedClientsCount}
                 mpClientId={mp.clientId}
                 meepleOwners={meepleOwners}
                 onOpenMultiplayer={() => setIsMultiplayerOpen(true)}
+                onReconnect={() => mp.reconnect()}
                 onGuestClaimMeeple={(id) => mp.sendAction({ type: 'CLAIM_MEEPLE', meepleId: id })}
                 onGuestReleaseMeeple={(id) => mp.sendAction({ type: 'RELEASE_MEEPLE', meepleId: id })}
                 onGuestUpdateName={(id, name) => {
