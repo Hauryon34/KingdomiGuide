@@ -187,8 +187,8 @@ export default function MultiplayerModal({
                 maxLength={4}
                 value={joinCodeInput}
                 onChange={(e) => setJoinCodeInput(normalizeRoomCode(e.target.value))}
-                placeholder="ex: XXXX"
-                className="flex-1 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs font-mono font-bold tracking-widest uppercase text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 placeholder:tracking-normal placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-amber-500"
+                placeholder="ex: K7M4"
+                className="flex-1 bg-zinc-50 dark:bg-zinc-950 border border-zinc-200 dark:border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs font-mono font-bold tracking-widest uppercase text-zinc-900 dark:text-zinc-100 placeholder:text-zinc-400 placeholder:normal-case placeholder:tracking-normal placeholder:font-sans focus:outline-none focus:ring-2 focus:ring-amber-500"
               />
               <button
                 type="submit"
