@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { TERRAINS, MEEPLES } from '../types/kingdomino';
 import { 
   calculateKingdomScore, 
@@ -15,7 +15,8 @@ import {
   Camera,
   Info,
   Brush,
-  Link2
+  Link2,
+  Check
 } from 'lucide-react';
 import { 
   playTileSound, 
@@ -30,14 +31,30 @@ export default function StepScore({
   setPlayerGrids,
   gridSize,
   setGridSize,
-  bonuses
+  bonuses,
+  mpRole = 'solo',
+  myMeepleId = null,
+  readyPlayers = {},
+  onUpdatePlayerGrid
 }) {
-  const [activePlayerId, setActivePlayerId] = useState(selectedMeeples[0] || 'blue');
+  const isGuest = mpRole === 'guest';
+  const isMultiplayer = mpRole !== 'solo';
+
+  const [activePlayerId, setActivePlayerId] = useState(
+    (isGuest && myMeepleId) ? myMeepleId : (selectedMeeples[0] || 'blue')
+  );
   const [selectedTerrain, setSelectedTerrain] = useState('champs');
   const [highlightedDomain, setHighlightedDomain] = useState(null);
   const [isScannerOpen, setIsScannerOpen] = useState(false);
   const [pendingLinkSource, setPendingLinkSource] = useState(null);
   const [confirmClear, setConfirmClear] = useState(false);
+
+  // Verrouiller l'invité sur son propre pion
+  useEffect(() => {
+    if (isGuest && myMeepleId) {
+      setActivePlayerId(myMeepleId);
+    }
+  }, [isGuest, myMeepleId]);
 
   const isPointerDownRef = useRef(false);
   const hasDraggedRef = useRef(false);
@@ -61,11 +78,25 @@ export default function StepScore({
   });
 
   const currentPlayer = activePlayers.find(p => p.id === activePlayerId) || activePlayers[0];
-  const currentGrid = playerGrids[currentPlayer.id] || createEmptyGrid(gridSize);
+  const canEditCurrentGrid = !isGuest || (myMeepleId && currentPlayer?.id === myMeepleId);
+
+  const currentGrid = (currentPlayer && playerGrids[currentPlayer.id]) || createEmptyGrid(gridSize);
   const currentScoreData = calculateKingdomScore(currentGrid, {
     middleEmpireBonus: bonuses.middleEmpire,
     harmonyBonus: bonuses.harmony
   });
+
+  const commitGridChange = (newGrid) => {
+    if (!currentPlayer || !canEditCurrentGrid) return;
+    if (onUpdatePlayerGrid) {
+      onUpdatePlayerGrid(currentPlayer.id, newGrid);
+    } else {
+      setPlayerGrids({
+        ...playerGrids,
+        [currentPlayer.id]: newGrid
+      });
+    }
+  };
 
   const resizeExistingGrid = (oldGrid, newSize) => {
     const newGrid = createEmptyGrid(newSize);
@@ -86,7 +117,7 @@ export default function StepScore({
   };
 
   const handleGridSizeChange = (newSize) => {
-    if (newSize === gridSize) return;
+    if (isGuest || newSize === gridSize) return;
     playClickSound();
     setGridSize(newSize);
     const updatedGrids = {};
@@ -115,6 +146,7 @@ export default function StepScore({
   };
 
   const handleLinkModeClick = (r, c) => {
+    if (!canEditCurrentGrid) return;
     const newGrid = currentGrid.map(row => row.map(cell => ({ ...cell })));
     const cell = newGrid[r][c];
 
@@ -127,7 +159,7 @@ export default function StepScore({
       if (cell.link) {
         unlinkCell(newGrid, r, c);
         playTileSound();
-        setPlayerGrids({ ...playerGrids, [currentPlayer.id]: newGrid });
+        commitGridChange(newGrid);
         return;
       }
       setPendingLinkSource({ r, c });
@@ -156,13 +188,14 @@ export default function StepScore({
         }
 
         playCrownSound();
-        setPlayerGrids({ ...playerGrids, [currentPlayer.id]: newGrid });
+        commitGridChange(newGrid);
       }
       setPendingLinkSource(null);
     }
   };
 
   const paintCell = (r, c, cycleCrownsIfSame = false) => {
+    if (!canEditCurrentGrid) return;
     const cell = currentGrid[r][c];
     const newGrid = currentGrid.map(row => row.map(cell => ({ ...cell })));
 
@@ -194,13 +227,11 @@ export default function StepScore({
       }
     }
 
-    setPlayerGrids({
-      ...playerGrids,
-      [currentPlayer.id]: newGrid
-    });
+    commitGridChange(newGrid);
   };
 
   const handlePointerDown = (r, c) => {
+    if (!canEditCurrentGrid) return;
     setConfirmClear(false);
     if (selectedTerrain === 'link') {
       handleLinkModeClick(r, c);
@@ -220,6 +251,7 @@ export default function StepScore({
   };
 
   const handlePointerEnter = (r, c) => {
+    if (!canEditCurrentGrid) return;
     if (selectedTerrain === 'link') return;
     if (!isPointerDownRef.current) return;
     const coordKey = `${r}-${c}`;
@@ -235,6 +267,7 @@ export default function StepScore({
   };
 
   const handleCellClick = (r, c) => {
+    if (!canEditCurrentGrid) return;
     if (selectedTerrain === 'link') return;
     if (!hasDraggedRef.current && initialTouchCellHadSameTerrainRef.current) {
       paintCell(r, c, true);
@@ -243,6 +276,7 @@ export default function StepScore({
   };
 
   const handleResetCurrentGrid = () => {
+    if (!canEditCurrentGrid) return;
     playClickSound();
     if (currentScoreData.totalPlacedCells > 0 && !confirmClear) {
       setConfirmClear(true);
@@ -250,15 +284,13 @@ export default function StepScore({
       return;
     }
     setConfirmClear(false);
-    setPlayerGrids({
-      ...playerGrids,
-      [currentPlayer.id]: createEmptyGrid(gridSize)
-    });
+    commitGridChange(createEmptyGrid(gridSize));
     setHighlightedDomain(null);
     setPendingLinkSource(null);
   };
 
   const handleCenterCastle = () => {
+    if (!canEditCurrentGrid) return;
     playClickSound();
     const center = Math.floor(gridSize / 2);
     const newGrid = currentGrid.map(row => row.map(cell => ({ ...cell })));
@@ -282,17 +314,11 @@ export default function StepScore({
       newGrid[oldCastlePos.r][oldCastlePos.c] = centerPreviousCell;
     }
 
-    setPlayerGrids({
-      ...playerGrids,
-      [currentPlayer.id]: newGrid
-    });
+    commitGridChange(newGrid);
   };
 
   const handleApplyScannedGrid = (scannedGrid) => {
-    setPlayerGrids({
-      ...playerGrids,
-      [currentPlayer.id]: scannedGrid
-    });
+    commitGridChange(scannedGrid);
   };
 
   const formatEmptyCells = (count) => {
@@ -306,21 +332,34 @@ export default function StepScore({
     return `${count} cases`;
   };
 
+  if (!currentPlayer) {
+    return (
+      <div className="p-6 text-center text-xs text-zinc-500">
+        Aucun participant configuré.
+      </div>
+    );
+  }
+
   return (
     <div 
       className="space-y-3.5 max-w-sm sm:max-w-md mx-auto px-1 animate-fade-in select-none"
       onPointerUp={handlePointerUp}
     >
-      {/* 1. Segmented Control de Sélection du Joueur */}
+      {/* 1. Segmented Control de Sélection du Joueur (Scores & Statuts Prêt en direct) */}
       <div className="bg-zinc-200/70 dark:bg-zinc-900 p-1 rounded-2xl border border-zinc-200/80 dark:border-zinc-800/80">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
           {activePlayers.map((player) => {
             const isSelected = player.id === currentPlayer.id;
+            const isReady = Boolean(readyPlayers[player.id]);
+            const isDisabledForGuest = isGuest && player.id !== myMeepleId;
+
             return (
               <button
                 key={player.id}
                 type="button"
+                disabled={isDisabledForGuest}
                 onClick={() => {
+                  if (isDisabledForGuest) return;
                   playClickSound();
                   setActivePlayerId(player.id);
                   setHighlightedDomain(null);
@@ -330,14 +369,22 @@ export default function StepScore({
                 className={`py-2 px-2.5 rounded-xl flex items-center justify-between transition-all ${
                   isSelected
                     ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs'
+                    : isDisabledForGuest
+                    ? 'text-zinc-400 dark:text-zinc-500 cursor-default opacity-80'
                     : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-zinc-200'
                 }`}
               >
                 <div className="flex items-center gap-1.5 truncate">
-                  <span
-                    className="w-2.5 h-2.5 rounded-full flex-shrink-0"
-                    style={{ backgroundColor: player.color }}
-                  />
+                  {isMultiplayer && isReady ? (
+                    <span className="w-3.5 h-3.5 rounded-full bg-emerald-500 text-white flex items-center justify-center flex-shrink-0">
+                      <Check size={9} strokeWidth={3} />
+                    </span>
+                  ) : (
+                    <span
+                      className="w-2.5 h-2.5 rounded-full flex-shrink-0"
+                      style={{ backgroundColor: player.color }}
+                    />
+                  )}
                   <span className="text-xs font-bold truncate">
                     {player.name}
                   </span>
@@ -355,6 +402,13 @@ export default function StepScore({
         </div>
       </div>
 
+      {/* Message d'information si un invité n'a pas encore revendiqué de pion */}
+      {isGuest && !myMeepleId && (
+        <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-700 dark:text-amber-300 text-center">
+          Vous observez en mode spectateur (aucun pion revendiqué).
+        </div>
+      )}
+
       {/* 2. Carte Bento Résumé du Score & Bouton Photo */}
       <div className="bg-white dark:bg-zinc-900 rounded-2xl p-3.5 border border-zinc-200/80 dark:border-zinc-800/80 shadow-card flex items-center justify-between">
         <div className="flex items-center gap-3">
@@ -367,6 +421,11 @@ export default function StepScore({
               <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-zinc-100 dark:bg-zinc-800 text-zinc-600 dark:text-zinc-300 font-semibold">
                 {gridSize}×{gridSize}
               </span>
+              {isMultiplayer && readyPlayers[currentPlayer.id] && (
+                <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-bold">
+                  Prêt ✓
+                </span>
+              )}
             </div>
             <div className="text-[11px] text-zinc-500 dark:text-zinc-400 mt-0.5">
               {formatPlacedCells(currentScoreData.totalPlacedCells)} • {currentScoreData.totalCrowns} 👑
@@ -375,18 +434,20 @@ export default function StepScore({
         </div>
 
         <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => {
-              playClickSound();
-              setIsScannerOpen(true);
-            }}
-            className="px-2.5 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 transition-all flex items-center gap-1.5 text-xs font-semibold"
-            title="Scanner le royaume avec l'appareil photo"
-          >
-            <Camera size={15} className="text-amber-500" />
-            <span>Scanner</span>
-          </button>
+          {canEditCurrentGrid && (
+            <button
+              type="button"
+              onClick={() => {
+                playClickSound();
+                setIsScannerOpen(true);
+              }}
+              className="px-2.5 py-2 rounded-xl bg-zinc-100 dark:bg-zinc-800 hover:bg-zinc-200 dark:hover:bg-zinc-700 text-zinc-700 dark:text-zinc-200 transition-all flex items-center gap-1.5 text-xs font-semibold"
+              title="Scanner le royaume avec l'appareil photo"
+            >
+              <Camera size={15} className="text-amber-500" />
+              <span>Scanner</span>
+            </button>
+          )}
 
           <div className="text-right">
             <div className="text-2xl font-extrabold font-display tabular-nums text-zinc-900 dark:text-white leading-none">
@@ -399,121 +460,131 @@ export default function StepScore({
         </div>
       </div>
 
-      {/* 3. Contrôles de Grille (Segmented Control 5x5 / 7x7 & Actions) */}
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex items-center bg-zinc-200/70 dark:bg-zinc-900 p-1 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 text-xs font-semibold">
-          <button
-            type="button"
-            onClick={() => handleGridSizeChange(5)}
-            className={`px-3 py-1 rounded-lg transition-all ${
-              gridSize === 5 
-                ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs font-bold' 
-                : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
-            }`}
-          >
-            5×5
-          </button>
-          <button
-            type="button"
-            onClick={() => handleGridSizeChange(7)}
-            className={`px-3 py-1 rounded-lg transition-all ${
-              gridSize === 7 
-                ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs font-bold' 
-                : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
-            }`}
-          >
-            7×7
-          </button>
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={handleCenterCastle}
-            className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 flex items-center gap-1.5 transition-all shadow-xs"
-            title="Centrer le château"
-          >
-            <Castle size={13} className="text-amber-500" />
-            <span>Centrer</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleResetCurrentGrid}
-            className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-all shadow-xs ${
-              confirmClear
-                ? 'bg-rose-500 text-white border-rose-600 animate-pulse'
-                : 'bg-white dark:bg-zinc-900 border-zinc-200/80 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-rose-500 dark:hover:text-rose-400'
-            }`}
-            title="Vider la grille"
-          >
-            <RotateCcw size={13} />
-            <span>{confirmClear ? 'Confirmer ?' : 'Vider'}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 4. Palette d'Outils Moderne */}
-      <div className="bg-white dark:bg-zinc-900 rounded-2xl p-3 border border-zinc-200/80 dark:border-zinc-800/80 shadow-soft space-y-2.5">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
-            <Brush size={13} className="text-amber-500" />
-            <span>Pinceau de domaine</span>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              playClickSound();
-              setPendingLinkSource(null);
-              setSelectedTerrain(selectedTerrain === 'link' ? 'champs' : 'link');
-            }}
-            className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 transition-all ${
-              selectedTerrain === 'link'
-                ? 'bg-indigo-600 text-white shadow-xs ring-2 ring-indigo-500/30'
-                : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700'
-            }`}
-          >
-            <Link2 size={12} />
-            <span>{selectedTerrain === 'link' ? 'Liaison active' : 'Lier Domino'}</span>
-          </button>
-        </div>
-
-        <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
-          {Object.entries(TERRAINS).map(([key, terrain]) => {
-            const isSelected = selectedTerrain === key;
-            return (
+      {/* 3. Contrôles de Grille */}
+      {canEditCurrentGrid && (
+        <div className="flex items-center justify-between gap-2">
+          {isGuest ? (
+            <div className="px-3 py-1.5 rounded-xl bg-zinc-100 dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 text-xs font-semibold text-zinc-500 dark:text-zinc-400">
+              Format {gridSize}×{gridSize}
+            </div>
+          ) : (
+            <div className="flex items-center bg-zinc-200/70 dark:bg-zinc-900 p-1 rounded-xl border border-zinc-200/80 dark:border-zinc-800/80 text-xs font-semibold">
               <button
-                key={key}
                 type="button"
-                onClick={() => {
-                  playClickSound();
-                  setPendingLinkSource(null);
-                  setSelectedTerrain(key);
-                }}
-                className={`py-2 px-1 rounded-xl border flex flex-col items-center gap-1 transition-all ${
-                  isSelected
-                    ? 'ring-2 ring-zinc-900 dark:ring-white scale-[1.02] shadow-xs ' + terrain.bgClass
-                    : 'bg-zinc-50 dark:bg-zinc-950/50 border-zinc-200/70 dark:border-zinc-800/80 text-zinc-600 dark:text-zinc-300 opacity-75 hover:opacity-100'
+                onClick={() => handleGridSizeChange(5)}
+                className={`px-3 py-1 rounded-lg transition-all ${
+                  gridSize === 5 
+                    ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs font-bold' 
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
                 }`}
               >
-                <TerrainIcon type={key} size={16} />
-                <span className="text-[10px] font-semibold truncate max-w-full">
-                  {terrain.shortName}
-                </span>
+                5×5
               </button>
-            );
-          })}
-        </div>
+              <button
+                type="button"
+                onClick={() => handleGridSizeChange(7)}
+                className={`px-3 py-1 rounded-lg transition-all ${
+                  gridSize === 7 
+                    ? 'bg-white dark:bg-zinc-800 text-zinc-900 dark:text-white shadow-xs font-bold' 
+                    : 'text-zinc-500 dark:text-zinc-400 hover:text-zinc-900 dark:hover:text-white'
+                }`}
+              >
+                7×7
+              </button>
+            </div>
+          )}
 
-        <div className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-400 dark:text-zinc-500 pt-0.5">
-          <Info size={12} className="flex-shrink-0" />
-          <span>
-            {selectedTerrain === 'link'
-              ? (pendingLinkSource ? 'Touchez une case adjacente pour lier le domino' : 'Touchez 2 cases adjacentes pour les lier en domino')
-              : 'Touchez une case déjà peinte pour ajouter des 👑'}
-          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleCenterCastle}
+              className="px-2.5 py-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 text-xs font-semibold text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 flex items-center gap-1.5 transition-all shadow-xs"
+              title="Centrer le château"
+            >
+              <Castle size={13} className="text-amber-500" />
+              <span>Centrer</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleResetCurrentGrid}
+              className={`px-2.5 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 transition-all shadow-xs ${
+                confirmClear
+                  ? 'bg-rose-500 text-white border-rose-600 animate-pulse'
+                  : 'bg-white dark:bg-zinc-900 border-zinc-200/80 dark:border-zinc-800 text-zinc-600 dark:text-zinc-400 hover:text-rose-500 dark:hover:text-rose-400'
+              }`}
+              title="Vider la grille"
+            >
+              <RotateCcw size={13} />
+              <span>{confirmClear ? 'Confirmer ?' : 'Vider'}</span>
+            </button>
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* 4. Palette d'Outils Moderne */}
+      {canEditCurrentGrid && (
+        <div className="bg-white dark:bg-zinc-900 rounded-2xl p-3 border border-zinc-200/80 dark:border-zinc-800/80 shadow-soft space-y-2.5">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-500 dark:text-zinc-400">
+              <Brush size={13} className="text-amber-500" />
+              <span>Pinceau de domaine</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                playClickSound();
+                setPendingLinkSource(null);
+                setSelectedTerrain(selectedTerrain === 'link' ? 'champs' : 'link');
+              }}
+              className={`px-2.5 py-1 rounded-full text-[11px] font-semibold flex items-center gap-1 transition-all ${
+                selectedTerrain === 'link'
+                  ? 'bg-indigo-600 text-white shadow-xs ring-2 ring-indigo-500/30'
+                  : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-200 dark:hover:bg-zinc-700'
+              }`}
+            >
+              <Link2 size={12} />
+              <span>{selectedTerrain === 'link' ? 'Liaison active' : 'Lier Domino'}</span>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-4 sm:grid-cols-8 gap-1.5">
+            {Object.entries(TERRAINS).map(([key, terrain]) => {
+              const isSelected = selectedTerrain === key;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => {
+                    playClickSound();
+                    setPendingLinkSource(null);
+                    setSelectedTerrain(key);
+                  }}
+                  className={`py-2 px-1 rounded-xl border flex flex-col items-center gap-1 transition-all ${
+                    isSelected
+                      ? 'ring-2 ring-zinc-900 dark:ring-white scale-[1.02] shadow-xs ' + terrain.bgClass
+                      : 'bg-zinc-50 dark:bg-zinc-950/50 border-zinc-200/70 dark:border-zinc-800/80 text-zinc-600 dark:text-zinc-300 opacity-75 hover:opacity-100'
+                  }`}
+                >
+                  <TerrainIcon type={key} size={16} />
+                  <span className="text-[10px] font-semibold truncate max-w-full">
+                    {terrain.shortName}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center justify-center gap-1.5 text-[11px] text-zinc-400 dark:text-zinc-500 pt-0.5">
+            <Info size={12} className="flex-shrink-0" />
+            <span>
+              {selectedTerrain === 'link'
+                ? (pendingLinkSource ? 'Touchez une case adjacente pour lier le domino' : 'Touchez 2 cases adjacentes pour les lier en domino')
+                : 'Touchez une case déjà peinte pour ajouter des 👑'}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* 5. Grille Interactive */}
       <div className="flex justify-center p-3 bg-white dark:bg-zinc-900 rounded-3xl border border-zinc-200/80 dark:border-zinc-800/80 shadow-card overflow-x-auto">
@@ -543,15 +614,13 @@ export default function StepScore({
                     onPointerDown={() => handlePointerDown(r, c)}
                     onPointerEnter={() => handlePointerEnter(r, c)}
                     onContextMenu={(e) => {
+                      if (!canEditCurrentGrid) return;
                       e.preventDefault();
                       playTileSound();
                       const newGrid = currentGrid.map(row => row.map(cell => ({ ...cell })));
                       unlinkCell(newGrid, r, c);
                       newGrid[r][c] = { terrain: 'empty', crowns: 0, link: null };
-                      setPlayerGrids({
-                        ...playerGrids,
-                        [currentPlayer.id]: newGrid
-                      });
+                      commitGridChange(newGrid);
                     }}
                   />
                 );
@@ -587,7 +656,6 @@ export default function StepScore({
         </span>
 
         <div className="grid grid-cols-2 gap-2">
-          {/* Empire du Milieu */}
           <div
             className={`p-3 rounded-xl border text-left flex flex-col justify-between transition-all ${
               currentScoreData.middleEmpireScore > 0
@@ -617,7 +685,6 @@ export default function StepScore({
             </div>
           </div>
 
-          {/* Harmonie */}
           <div
             className={`p-3 rounded-xl border text-left flex flex-col justify-between transition-all ${
               currentScoreData.harmonyScore > 0

@@ -9,11 +9,19 @@ export default function StepTurnOrder({
   playerNames,
   playerCount,
   turnOrder,
-  setTurnOrder
+  setTurnOrder,
+  isReadOnly = false,
+  externalShuffling = false,
+  onShufflingChange
 }) {
-  const [isShuffling, setIsShuffling] = useState(false);
+  const [localShuffling, setLocalShuffling] = useState(false);
   const [shuffleIndex, setShuffleIndex] = useState(0);
   const intervalRef = useRef(null);
+  const guestAnimRef = useRef(null);
+
+  const isShuffling = isReadOnly
+    ? (externalShuffling || !turnOrder || turnOrder.length === 0)
+    : localShuffling;
 
   const activePlayers = selectedMeeples.map((meepleId, idx) => {
     const meeple = MEEPLES.find(m => m.id === meepleId) || MEEPLES[0];
@@ -24,8 +32,10 @@ export default function StepTurnOrder({
   });
 
   const runShuffleAnimation = () => {
+    if (isReadOnly) return;
     if (intervalRef.current) clearInterval(intervalRef.current);
-    setIsShuffling(true);
+    setLocalShuffling(true);
+    onShufflingChange?.(true);
     playDiceSound();
 
     let counter = 0;
@@ -37,20 +47,40 @@ export default function StepTurnOrder({
         intervalRef.current = null;
         const shuffled = [...activePlayers].sort(() => Math.random() - 0.5);
         setTurnOrder(shuffled);
-        setIsShuffling(false);
+        setLocalShuffling(false);
+        onShufflingChange?.(false);
         playCrownSound();
       }
     }, 90);
   };
 
   useEffect(() => {
-    if (!turnOrder || turnOrder.length !== selectedMeeples.length) {
+    if (!isReadOnly && (!turnOrder || turnOrder.length !== selectedMeeples.length)) {
       runShuffleAnimation();
     }
     return () => {
       if (intervalRef.current) clearInterval(intervalRef.current);
     };
   }, []);
+
+  // Animation de mélange synchronisée côté invité
+  useEffect(() => {
+    if (!isReadOnly) return;
+    if (isShuffling) {
+      playDiceSound();
+      guestAnimRef.current = setInterval(() => {
+        setShuffleIndex(prev => (prev + 1) % Math.max(1, activePlayers.length));
+      }, 100);
+    } else if (turnOrder && turnOrder.length > 0) {
+      playCrownSound();
+    }
+    return () => {
+      if (guestAnimRef.current) {
+        clearInterval(guestAnimRef.current);
+        guestAnimRef.current = null;
+      }
+    };
+  }, [isReadOnly, isShuffling]);
 
   const isTwoPlayers = playerCount === 2 && turnOrder.length === 2;
   const isFourPlayers = playerCount === 4 && turnOrder.length === 4;
@@ -64,18 +94,20 @@ export default function StepTurnOrder({
           <span>1er Tour</span>
         </div>
 
-        <button
-          type="button"
-          disabled={isShuffling}
-          onClick={runShuffleAnimation}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 active:scale-95 transition-all shadow-xs ${
-            isShuffling ? 'opacity-50 cursor-not-allowed' : ''
-          }`}
-          title="Relancer le tirage au sort"
-        >
-          <Dices size={14} className={isShuffling ? 'animate-spin text-amber-500' : 'text-amber-500'} />
-          <span>{isShuffling ? 'Tirage...' : 'Relancer'}</span>
-        </button>
+        {!isReadOnly && (
+          <button
+            type="button"
+            disabled={isShuffling}
+            onClick={runShuffleAnimation}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-zinc-900 border border-zinc-200/80 dark:border-zinc-800 text-xs font-semibold text-zinc-700 dark:text-zinc-200 hover:bg-zinc-50 dark:hover:bg-zinc-800 active:scale-95 transition-all shadow-xs ${
+              isShuffling ? 'opacity-50 cursor-not-allowed' : ''
+            }`}
+            title="Relancer le tirage au sort"
+          >
+            <Dices size={14} className={isShuffling ? 'animate-spin text-amber-500' : 'text-amber-500'} />
+            <span>{isShuffling ? 'Tirage...' : 'Relancer'}</span>
+          </button>
+        )}
       </div>
 
       <div className="space-y-1">
